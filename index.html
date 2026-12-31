@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Velara</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{color-scheme:light;--bg:#f3f0f6;--card:#fff;--ink:#2a1836;--muted:#6f617a;--line:#d9d0e0;--amber:#e8a33d}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#1c1124;--card:#2a1a35;--ink:#f4eef8;--muted:#b7a8c2;--line:#48335a}}
+*{box-sizing:border-box}
+body{margin:0;padding:16px;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+h1{font:italic 40px Georgia,serif;margin:0 0 16px}
+article,form{background:var(--card);border-radius:4px 24px 4px 4px;padding:16px;margin-bottom:12px}
+article img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:4px 16px 4px 4px}
+h2{font:20px Georgia,serif;margin:4px 0}
+p{color:var(--muted);margin:4px 0 12px}
+.sizes{display:flex;gap:8px;align-items:flex-end}
+button,input,a.pay{font:inherit;color:inherit;border:1px solid var(--line);background:transparent;border-radius:4px;padding:10px}
+.sizes button{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:14px}
+.sizes i{width:18px;border:2px solid currentColor;border-radius:3px;background:linear-gradient(transparent 35%,var(--amber) 35%)}
+input{width:100%;margin-bottom:8px}
+.main,a.pay{display:block;width:100%;text-align:center;text-decoration:none;background:var(--amber);border:0;color:#2a1836;font-weight:600;padding:14px}
+.row{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px}
+[hidden]{display:none}
+</style>
+</head>
+<body>
+<h1>Velara</h1>
+<div id="list">Загружаем каталог…</div>
+<form id="form" hidden>
+  <h2>Ваш заказ</h2>
+  <div id="cart"></div>
+  <input name="first" placeholder="Имя" required>
+  <input name="last" placeholder="Фамилия" required>
+  <input name="phone" type="tel" placeholder="Телефон" required>
+  <input name="address" placeholder="Город и адрес доставки" required>
+  <button class="main">Оформить и оплатить</button>
+</form>
+<p>Ароматы по мотивам известных композиций, не оригиналы.</p>
+<script>
+const API = 'URL_APPS_SCRIPT_/exec';
+const tg = Telegram.WebApp; tg.ready(); tg.expand();
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';');
+let items = [], cart = [];
+
+fetch(API).then(r => r.json()).then(data => {
+  items = data;
+  $('list').innerHTML = items.map(p => `<article>
+    ${p.photo ? `<img src="${esc(p.photo)}" alt="" loading="lazy">` : ''}
+    <h2>${esc(p.name)}</h2><p>${esc(p.text)}</p>
+    <div class="sizes">${[[10,24],[13,32],[30,48]].filter(([ml]) => p.prices[ml]).map(([ml,h]) =>
+      `<button type="button" data-id="${esc(p.id)}" data-ml="${ml}"><i style="height:${h}px"></i>${ml} мл<b>${p.prices[ml]} ₸</b></button>`).join('')}
+    </div></article>`).join('') || 'Пока нет товаров';
+}).catch(() => $('list').textContent = 'Не удалось загрузить. Закройте и откройте каталог.');
+
+function draw() {
+  $('form').hidden = !cart.length;
+  let sum = 0;
+  $('cart').innerHTML = cart.map((c, n) => {
+    const p = items.find(x => x.id === c.id);
+    sum += p.prices[c.ml] * c.qty;
+    return `<div class="row"><span>${esc(p.name)}, ${c.ml} мл × ${c.qty}</span><button type="button" data-del="${n}">Убрать</button></div>`;
+  }).join('') + `<h2>Итого: ${sum} ₸</h2>`;
+}
+
+document.onclick = e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.ml) {
+    const found = cart.find(c => c.id === b.dataset.id && c.ml === b.dataset.ml);
+    found ? found.qty++ : cart.push({ id: b.dataset.id, ml: b.dataset.ml, qty: 1 });
+    draw(); tg.showAlert('Добавлено. Заказ внизу каталога.');
+  }
+  if (b.dataset.del) { cart.splice(b.dataset.del, 1); draw(); }
+};
+
+$('form').onsubmit = async e => {
+  e.preventDefault();
+  const btn = e.target.querySelector('.main');
+  btn.disabled = true; btn.textContent = 'Отправляем…';
+  try {
+    const body = { ...Object.fromEntries(new FormData(e.target)), items: cart, initData: tg.initData };
+    const r = await (await fetch(API, { method: 'POST', body: JSON.stringify(body) })).json();
+    if (!r.ok) throw new Error(r.error);
+    $('list').hidden = true;
+    $('form').innerHTML = `<h2>Заказ №${r.num} принят</h2><p>Переведите ровно ${r.sum} ₸. Мы проверим оплату и напишем вам.</p><a class="pay" id="pay">Оплатить в Kaspi</a>`;
+    $('pay').onclick = () => tg.openLink(r.pay);
+  } catch (err) {
+    tg.showAlert(err.message);
+    btn.disabled = false; btn.textContent = 'Оформить и оплатить';
+  }
+};
+</script>
+</body>
+</html>
